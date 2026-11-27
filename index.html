@@ -490,6 +490,7 @@ figcaption{font-size:.84rem;color:var(--muted);margin-top:.55em}
  .flood-map[data-eso] .eso-depth-options{gap:.45em}
 }
 </style>
+<script src="phonon-lector.js?v=20261127"></script>
 </head>
 <body class="bachillerato-preview" data-eso>
 <a class="skip" href="#presentacion">Ir a la diapositiva</a>
@@ -1382,6 +1383,8 @@ const size = byId('size');
 const font = byId('font');
 const contrast = byId('contrast');
 const synth = 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window ? window.speechSynthesis : null;
+const phonon = createPhononReader({report:()=>{}});
+let phononJob;
 let current = 0;
 let utterance = null;
 
@@ -1481,7 +1484,7 @@ function speakPiper(queue, fallback) {
         job.source = source;
         clearTimeout(job.timeout);
         download.hidden = true;
-        status.textContent = 'Leyendo con ' + label + '.';
+        status.textContent = '';
       } catch {
         fail();
       }
@@ -1494,7 +1497,9 @@ function speakPiper(queue, fallback) {
 }
 
 function stopReading() {
-  const wasReading = Boolean(utterance || piperJob);
+  const wasReading = Boolean(utterance || piperJob || phononJob);
+  phononJob?.abort();
+  phononJob = null;
   stopPiper();
   download.hidden = true;
   utterance = null;
@@ -1664,27 +1669,24 @@ function deviceVoice() {
 function loadVoices() {
   const google = googleSpanishVoice();
   const device = deviceVoice();
-  const googleOption = new Option(google ? 'Google Español' : 'Google Español · No disponible', 'google');
+  const googleOption = new Option(googleChromeLabel, 'google');
   googleOption.disabled = !google;
   voice.replaceChildren(
-    new Option({
-      chrome:'Automática · Google Español → Dispositivo → Piper',
-      safari:'Automática · Piper → Dispositivo',
-      device:'Automática · Dispositivo → Piper'
-    }[browserVoiceOrder()], ''),
     googleOption,
-    new Option(device ? 'Dispositivo · ' + device.name : 'Voz del dispositivo', 'device'),
-    new Option(piperLabels.piper, 'piper')
+    phononOptions(),
+    new Option(piperLabels.piper, 'piper'),
+    new Option(device ? 'Dispositivo · ' + device.name : 'Voz del dispositivo', 'device')
   );
   const primary = [google?.voiceURI, device?.voiceURI];
   spanishSpainVoices().filter(item => item.localService && !primary.includes(item.voiceURI))
     .sort((a,b) => a.name.localeCompare(b.name))
     .forEach(item => voice.add(new Option(item.name + ' · es-ES', item.voiceURI)));
   const selected = [...voice.options].find(option => option.value === preferredVoice && !option.disabled);
-  if (selected) voice.value = selected.value;
+  voice.value = selected ? selected.value : browserVoiceOrder() === 'chrome' && google ? 'google' : 'phonon:Noa';
 }
 loadVoices();
 synth?.addEventListener('voiceschanged', loadVoices);
+setTimeout(() => {if (voice.value.startsWith('phonon:')) void phonon.preload().catch(()=>{});}, 500);
 
 function speakDevice(queue, selected, fallback) {
   function readNext() {
@@ -1720,29 +1722,33 @@ function speakDevice(queue, selected, fallback) {
     }
   }
   stop.disabled = false;
-  status.textContent = 'Leyendo con la voz del dispositivo.';
+  status.textContent = '';
   readNext();
 }
 
 function speakQueue(queue) {
   stopReading();
-  if (synth && !voice.value) loadVoices();
-  if (!voice.value) {
-    const order = browserVoiceOrder();
-    const device = deviceVoice();
-    if (order === 'safari') {
-      speakPiper(queue, device ? () => speakDevice(queue, device) : undefined);
-      return;
-    }
-    const google = order === 'chrome' ? googleSpanishVoice() : undefined;
-    const choices = [google, device].filter((item, index, all) =>
-      item && all.findIndex(candidate => candidate?.voiceURI === item.voiceURI) === index);
-    function tryNext(remaining) {
-      const selected = choices.shift();
-      if (selected) speakDevice(remaining, selected, tryNext);
-      else speakPiper(remaining);
-    }
-    tryNext(queue);
+  if (voice.value.startsWith('phonon:')) {
+    const job = new AbortController();
+    phononJob = job;
+    stop.disabled = false;
+    status.textContent = '';
+    void phonon.play(queue.join(' '), voice.value.slice(7), Number(rate.value) || 1, job.signal)
+      .then(() => {
+        if (phononJob !== job) return;
+        phononJob = null;
+        stop.disabled = !followSelections;
+      })
+      .catch(() => {
+        if (phononJob !== job) return;
+        phononJob = null;
+        const selected = deviceVoice();
+        if (selected) speakDevice(queue, selected);
+        else {
+          stop.disabled = !followSelections;
+          status.textContent = 'No se ha podido reproducir esta voz.';
+        }
+      });
     return;
   }
   if (voice.value === 'piper') {
