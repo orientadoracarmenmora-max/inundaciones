@@ -551,7 +551,7 @@ function createPhononReader({progress, report}) {
     return modelPromise;
   }
 
-  async function play(text, voice, speed, signal) {
+  async function play(text, voice, speed, signal, setAudio) {
     const Audio = window.AudioContext || window.webkitAudioContext;
     const audio = new Audio();
     const close = () => { if (audio.state !== 'closed') void audio.close().catch(() => {}); };
@@ -560,7 +560,9 @@ function createPhononReader({progress, report}) {
     const onAbort = () => { close(); resolveAbort(); };
     signal.addEventListener('abort', onAbort, {once: true});
     try {
-      const [model] = await Promise.all([preload(), audio.resume()]);
+      const readyAudio = audio.resume();
+      setAudio(audio);
+      const [model] = await Promise.all([preload(), readyAudio]);
       if (signal.aborted) return;
       const stream = model.stream(text, {voice, signal});
       void stream.done.catch(() => {});
@@ -605,11 +607,48 @@ function createPhononReader({progress, report}) {
 }
 .info-access-row .info-small>span{width:100%;height:100%;font-size:.95rem}
 </style>
+<style>
+@media screen {
+  .mast .bar {
+    display: grid;
+    width: min(100% - 12px, 82rem);
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    gap: .25rem;
+  }
+  #info-menu { grid-area: 1 / 1; }
+  .mast .bar-audio { grid-area: 1 / 2; justify-content: center; flex-wrap: nowrap; gap: .25rem; }
+  #access-menu { grid-area: 1 / 3; }
+  #access-menu > summary {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+  }
+  #access-menu > summary::before { content: none; }
+  #access-menu > .bar-panel { left: auto; right: 0; width: min(23rem, calc(100vw - 12px)); }
+  #audio-menu > .bar-panel { position: static; width: 100%; padding: .5rem 0; border: 0; box-shadow: none; }
+  .mast .bar-audio .bar-action {
+    justify-content: center;
+    min-height: 38px;
+    min-width: 38px;
+    padding: .2rem .55rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font-size: .85rem;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .mast .bar-audio button:disabled { opacity: .5; }
+}
+</style>
 <body class="bachillerato-preview" data-eso>
 <a class="skip" href="#presentacion">Ir a la diapositiva</a>
 <header class="mast">
- <div class="bar" aria-label="Lectura y accesibilidad"><div class="info-access-row"><details class="bar-menu" id="info-menu">
-   <summary class="info-small bar-action" aria-label="Información sobre la tutoría">i</summary>
+ <div class="bar" aria-label="Lectura y accesibilidad"><details class="bar-menu" id="info-menu">
+   <summary class="info-small bar-action" aria-label="Información sobre la tutoría">ⓘ</summary>
    <section class="bar-panel" aria-labelledby="info-title">
     <header>
      <p class="info-session">Tutoría 2 de 4</p>
@@ -647,8 +686,14 @@ function createPhononReader({progress, report}) {
      </ol>
     </div>
    <section id="licencias-documento" aria-label="Licencias del material"><p>Material didáctico original de Carmen Martínez Mora · <a rel="license" href="https://creativecommons.org/licenses/by-nc-nd/4.0/deed.es">CC BY-NC-ND 4.0</a>.</p><section class="phonon-credits" aria-label="Voces y licencias"><p>Voces y licencias: <a href="https://huggingface.co/gradium/phonon-40m-es">Phonon 40M Español</a> de Gradium · versión Q8 · <a href="https://creativecommons.org/licenses/by-nc/4.0/deed.es">CC BY-NC 4.0</a> (uso no comercial). · <a href="https://huggingface.co/gradium/phonon-voices">Catálogo de voces de Gradium</a> · <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache 2.0</a>.</p></section></section></section>
-  </details><details class="bar-menu" id="access-menu">
-    <summary class="bar-action">Accesibilidad</summary>
+  </details>
+  <div class="bar-audio">
+  <button class="bar-action" id="listen" type="button"><span aria-hidden="true">▶</span> Escuchar</button>
+  <button class="bar-action" id="pause" type="button" aria-label="Pausar" title="Pausar" disabled><span aria-hidden="true">Ⅱ</span></button>
+  <button class="bar-action" id="stop" type="button" aria-label="Parar" title="Parar" disabled><span aria-hidden="true">■</span></button>
+  </div>
+  <details class="bar-menu" id="access-menu">
+    <summary class="bar-action" aria-label="Accesibilidad"><svg class="access-universal-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10.5"/><circle cx="12" cy="6.5" r="1" fill="currentColor" stroke="none"/><path d="M7 10h10m-5 0v4m0 0-2.5 4m2.5-4 2.5 4"/></svg></summary>
     <div class="bar-panel">
      <div class="size-controls" role="group" aria-label="Tamaño de letra">
       <button id="size-down" type="button" aria-label="Reducir tamaño de letra">A−</button>
@@ -658,13 +703,7 @@ function createPhononReader({progress, report}) {
      <label for="font">Tipo de letra<select id="font"><option value="original">Original</option><option value="arial">Arial</option><option value="verdana">Verdana</option></select></label>
      <label for="contrast">Contraste<select id="contrast"><option value="original">Presentación original</option><option value="dark">Blanco sobre negro</option><option value="light">Negro sobre blanco</option></select></label>
      <button id="reset" type="button">Restablecer diseño</button>
-    </div>
-   </details></div>
-  <div class="bar-audio">
-  
-  <button class="bar-action" id="listen" type="button"><span aria-hidden="true">▶</span> Escuchar</button>
-  <button class="bar-action" id="stop" type="button" disabled><span aria-hidden="true">■</span> Detener</button>
-  <details class="bar-menu" id="audio-menu">
+     <details class="bar-menu" id="audio-menu">
    <summary class="bar-action">Elegir voz y velocidad</summary>
    <div class="bar-panel">
     <label for="voice">Voz<select id="voice"><option value="">Automática</option><option value="piper">Piper Sharvard · Segunda voz</option><option value="device">Voz automática del dispositivo</option></select></label>
@@ -677,10 +716,8 @@ function createPhononReader({progress, report}) {
     <p id="speech-note" hidden>La lectura en voz alta no está disponible en este navegador.</p>
    </div>
   </details>
-  </div>
-  <div class="bar-right">
-   
-  </div>
+    </div>
+   </details>
   <span id="speech-status" class="sr" role="status"></span>
  </div>
 </header>
@@ -1488,9 +1525,10 @@ const previous = byId('prev');
 const next = byId('next');
 const jump = byId('jump');
 const homeIndex = byId('home-index');
-const menus = [...document.querySelectorAll('.bar-menu')];
+const menus = [...document.querySelectorAll('.bar-menu')].filter(menu => menu.id !== 'audio-menu');
 const listen = byId('listen');
 const stop = byId('stop');
+const pause = byId('pause');
 const status = byId('speech-status');
 const voice = byId('voice');
 const rate = byId('rate');
@@ -1502,6 +1540,42 @@ const phonon = createPhononReader({report:()=>{}});
 let phononJob;
 let current = 0;
 let utterance = null;
+let paused = false;
+let activeAudio = null;
+let continueReading = null;
+
+function markPause(active) {
+  pause.disabled = !active;
+  if (!active) {
+    paused = false;
+    activeAudio = null;
+    continueReading = null;
+  }
+  const label = paused ? 'Reanudar' : 'Pausar';
+  pause.setAttribute('aria-label', label);
+  pause.title = label;
+  pause.firstElementChild.textContent = paused ? '▶' : 'Ⅱ';
+}
+
+function setReadingAudio(context) {
+  activeAudio = context;
+  if (paused) void context.suspend().catch(() => {});
+}
+
+pause.addEventListener('click', () => {
+  paused = !paused;
+  if (activeAudio) void (paused ? activeAudio.suspend() : activeAudio.resume()).catch(() => {});
+  if (utterance) {
+    if (paused) synth.pause();
+    else synth.resume();
+  }
+  const nextPart = continueReading;
+  if (!paused && nextPart) {
+    continueReading = null;
+    nextPart();
+  }
+  if (utterance || activeAudio || phononJob || piperJob) markPause(true);
+});
 
 let followSelections = false;
 const Audio = window.AudioContext || window.webkitAudioContext;
@@ -1538,15 +1612,18 @@ function speakPiper(queue, fallback) {
   const job = { id: ++nextPiperRequest };
   piperJob = job;
   stop.disabled = false;
+  markPause(true);
   status.textContent = 'Preparando el audio con Piper…';
 
   function fail() {
     if (piperJob !== job) return;
     stopPiper();
+    activeAudio = null;
     piperWorker?.terminate();
     piperWorker = null;
     download.hidden = true;
     stop.disabled = !followSelections;
+    markPause(false);
     showSharvardState('Piper Sharvard no está disponible.');
     status.textContent = sharvardState.textContent;
     if (fallback) fallback();
@@ -1560,6 +1637,7 @@ function speakPiper(queue, fallback) {
   try {
     audioContext ||= new Audio();
     const ready = audioContext.resume();
+    setReadingAudio(audioContext);
     ready.catch(fail);
     piperUrl ||= URL.createObjectURL(new Blob([byId('sharvard-worker').textContent], { type:'text/javascript' }));
     piperWorker ||= new Worker(piperUrl);
@@ -1593,6 +1671,7 @@ function speakPiper(queue, fallback) {
           piperJob = null;
           source.disconnect();
           stop.disabled = !followSelections;
+          markPause(false);
           status.textContent = 'Lectura finalizada con ' + label + '.';
         };
         source.start();
@@ -1618,8 +1697,12 @@ function stopReading() {
   stopPiper();
   download.hidden = true;
   utterance = null;
-  if (wasReading && synth) synth.cancel();
+  if (wasReading && synth) {
+    synth.cancel();
+    if (paused) synth.resume();
+  }
   stop.disabled = !followSelections;
+  markPause(false);
   if (wasReading) status.textContent = 'Lectura detenida.';
 }
 
@@ -1808,6 +1891,7 @@ function speakDevice(queue, selected, fallback) {
     if (!queue.length) {
       utterance = null;
       stop.disabled = !followSelections;
+      markPause(false);
       status.textContent = 'Lectura finalizada.';
       return;
     }
@@ -1819,7 +1903,8 @@ function speakDevice(queue, selected, fallback) {
     part.onend = () => {
       if (utterance !== part) return;
       queue.shift();
-      readNext();
+      if (paused) continueReading = readNext;
+      else readNext();
     };
     part.onerror = () => {
       if (utterance !== part) return;
@@ -1827,6 +1912,7 @@ function speakDevice(queue, selected, fallback) {
       if (fallback) fallback(queue);
       else {
         stop.disabled = !followSelections;
+        markPause(false);
         status.textContent = 'No se ha podido reproducir la voz seleccionada.';
       }
     };
@@ -1837,6 +1923,7 @@ function speakDevice(queue, selected, fallback) {
     }
   }
   stop.disabled = false;
+  markPause(true);
   status.textContent = '';
   readNext();
 }
@@ -1847,20 +1934,24 @@ function speakQueue(queue) {
     const job = new AbortController();
     phononJob = job;
     stop.disabled = false;
+    markPause(true);
     status.textContent = '';
-    void phonon.play(queue.join(' '), voice.value.slice(7), Number(rate.value) || 1, job.signal)
+    void phonon.play(queue.join(' '), voice.value.slice(7), Number(rate.value) || 1, job.signal, setReadingAudio)
       .then(() => {
         if (phononJob !== job) return;
         phononJob = null;
         stop.disabled = !followSelections;
+        markPause(false);
       })
       .catch(() => {
         if (phononJob !== job) return;
         phononJob = null;
+        activeAudio = null;
         const selected = deviceVoice();
         if (selected) speakDevice(queue, selected);
         else {
           stop.disabled = !followSelections;
+          markPause(false);
           status.textContent = 'No se ha podido reproducir esta voz.';
         }
       });
